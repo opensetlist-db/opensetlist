@@ -1,7 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { serializeBigInt, parseReleaseYear } from "@/lib/utils";
-import { resolveDisplayPair } from "@/lib/display";
+import { eventDisplayName } from "@/lib/eventDisplay";
 import { FALLBACK_LOCALE } from "@/i18n/routing";
 
 /*
@@ -317,9 +317,8 @@ export type AlbumArtistFilterOption = {
  * (representative) artists, matching the /artists list (the QA pass
  * intent: don't list every sub-unit). A top-level artist appears when it
  * OR any of its sub-units has ≥1 album, since a pick covers the whole
- * family (see getAlbums). Returns id (string, for `?artist=`) and paired
- * full names; ordered by id (≈ creation order, so the parent group
- * leads).
+ * family (see getAlbumsPage). Returns id (string, for `?artist=`) and
+ * the same short-name labels as the events filter, ordered by id.
  */
 export async function getAlbumArtistFilters(
   locale: string,
@@ -338,19 +337,23 @@ export async function getAlbumArtistFilters(
     select: {
       id: true,
       originalName: true,
+      originalShortName: true,
       originalLanguage: true,
       translations: {
-        where: localeFilter(locale),
-        select: { locale: true, name: true },
+        where: { locale },
+        select: { locale: true, name: true, shortName: true },
       },
     },
     orderBy: { id: "asc" },
   });
-  return artists.map((a) => {
-    const { main, sub } = resolveDisplayPair(
-      { original: a.originalName, originalLanguage: a.originalLanguage },
-      a.translations, locale, "name",
-    );
-    return { id: String(a.id), main, sub, originalLanguage: a.originalLanguage };
+  return artists.map((artist) => {
+    const id = String(artist.id);
+    const label = eventDisplayName(artist, locale, undefined, true);
+    return {
+      id,
+      main: label?.main ?? id,
+      sub: label?.sub ?? null,
+      originalLanguage: label?.mainLang ?? artist.originalLanguage,
+    };
   });
 }

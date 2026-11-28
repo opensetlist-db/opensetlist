@@ -234,7 +234,6 @@ describe("AlbumArtistFilter", () => {
       null,
       "page",
     ]);
-    // Full names as the visible text.
     expect(links[1].textContent).toBe("蓮ノ空하스노소라");
     expect(screen.getByText("하스노소라")).toHaveAttribute("lang", "ko");
   });
