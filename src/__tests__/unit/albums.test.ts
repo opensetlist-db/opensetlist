@@ -1,18 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-// getAlbumsPage is the only DB reader under test here; the spies capture
-// the two Prisma calls so the shared filter/ordering contract can be
-// asserted without a database.
 const db = vi.hoisted(() => ({
   count: vi.fn(),
   findMany: vi.fn(),
+  findArtists: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({
-  prisma: { album: { count: db.count, findMany: db.findMany } },
+  prisma: {
+    album: { count: db.count, findMany: db.findMany },
+    artist: { findMany: db.findArtists },
+  },
 }));
 
 import {
   groupAlbumsByYear,
+  getAlbumArtistFilters,
   getAlbumsPage,
   parseAlbumPageParam,
   albumPageParamValue,
@@ -30,6 +32,47 @@ function mk(id: number, releaseDate: string | null): AlbumsListItem {
 
 const ids = (group: { albums: AlbumsListItem[] }) =>
   group.albums.map((a) => a.id);
+
+describe("getAlbumArtistFilters", () => {
+  const artist = {
+    id: BigInt(1),
+    originalName: "蓮ノ空女学院スクールアイドルクラブ",
+    originalShortName: "蓮ノ空",
+    originalLanguage: "ja",
+  };
+  const ko = {
+    locale: "ko",
+    name: "하스노소라 여학원 스쿨 아이돌 클럽",
+    shortName: "하스노소라",
+  };
+  const en = {
+    locale: "en",
+    name: "Hasunosora Girls’ High School Idol Club",
+    shortName: "Hasunosora",
+  };
+
+  it.each([
+    ["ko", artist.originalShortName, [ko], "蓮ノ空", ko.shortName],
+    ["en", artist.originalShortName, [en], "蓮ノ空", en.shortName],
+    ["ja", artist.originalShortName, [], "蓮ノ空", null],
+    ["ko", artist.originalShortName, [{ ...ko, shortName: null }], artist.originalName, ko.name],
+    ["ko", null, [ko], artist.originalName, ko.name],
+  ])("formats the %s filter from the available names", async (locale, originalShortName, translations, main, sub) => {
+    db.findArtists.mockResolvedValueOnce([{ ...artist, originalShortName, translations }]);
+
+    expect(await getAlbumArtistFilters(locale)).toEqual([
+      { id: "1", main, sub, originalLanguage: "ja" },
+    ]);
+    expect(db.findArtists).toHaveBeenLastCalledWith(expect.objectContaining({
+      select: expect.objectContaining({
+        originalShortName: true,
+        translations: expect.objectContaining({
+          select: expect.objectContaining({ shortName: true }),
+        }),
+      }),
+    }));
+  });
+});
 
 describe("groupAlbumsByYear", () => {
   it("returns an empty array for no albums", () => {
