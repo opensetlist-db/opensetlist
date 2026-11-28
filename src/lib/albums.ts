@@ -347,10 +347,11 @@ export async function getAlbumArtistFilters(
     orderBy: { id: "asc" },
   });
   return artists.map((artist) => {
+    const id = String(artist.id);
     const label = eventDisplayName(artist, locale, undefined, true);
     return {
-      id: String(artist.id),
-      main: label?.main ?? artist.originalName,
+      id,
+      main: label?.main ?? id,
       sub: label?.sub ?? null,
       originalLanguage: label?.mainLang ?? artist.originalLanguage,
     };

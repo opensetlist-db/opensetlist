@@ -72,6 +72,15 @@ describe("getAlbumArtistFilters", () => {
       }),
     }));
   });
+
+  it("uses the artist id when no name can label the filter", async () => {
+    db.findArtists.mockResolvedValueOnce([
+      { ...artist, originalName: " ", originalShortName: null, translations: [] },
+    ]);
+    expect(await getAlbumArtistFilters("ko")).toEqual([
+      { id: "1", main: "1", sub: null, originalLanguage: "ja" },
+    ]);
+  });
 });
 
 describe("groupAlbumsByYear", () => {
