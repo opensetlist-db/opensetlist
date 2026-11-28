@@ -13,7 +13,7 @@ import styles from "./albumList.module.css";
  * getAlbumArtistFilters).
  *
  * Visual (26-v1): 44px-tall pills that wrap within the page and show the
- * full original and localized names, wrapping inside the pill.
+ * original and localized labels, wrapping inside the pill.
  */
 
 interface Props {
