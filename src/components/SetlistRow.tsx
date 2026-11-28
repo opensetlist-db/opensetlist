@@ -477,6 +477,7 @@ function SongTitleBlock({
           {i > 0 && <span className={styles.medleyJoin}>/</span>}
           <Link
             href={entityPath("songs", locale, song.id, song.slug)}
+            prefetch={false}
             onClick={() =>
               trackEvent("setlist_item_click", {
                 song_id: String(song.id),
@@ -519,6 +520,7 @@ function UnitBadge({
   return (
     <Link
       href={entityPath("artists", locale, artistId, artistSlug)}
+      prefetch={false}
       className={styles.artistTag}
       style={{ "--artist": resolved } as React.CSSProperties}
     >
