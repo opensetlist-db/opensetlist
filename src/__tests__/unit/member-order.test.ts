@@ -169,7 +169,11 @@ describe("GET /api/events/[id]/performers (performer checklists)", () => {
       },
     });
     // With no group or relation ranks, the checklist uses the same default order.
-    event.findFirst.mockResolvedValue({ performers: [row("b"), row("a"), row("c")] });
+    event.findFirst.mockResolvedValue({
+      date: null,
+      startTime: new Date("2026-11-28T09:00:00Z"),
+      performers: [row("b"), row("a"), row("c")],
+    });
     const res = await call();
     expect(res.status).toBe(200);
     const select = event.findFirst.mock.calls[0][0].select;
