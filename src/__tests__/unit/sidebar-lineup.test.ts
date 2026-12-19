@@ -238,3 +238,112 @@ describe("deriveSidebarUnitsAndPerformers", () => {
     });
   });
 });
+
+// A unit transfer: Seras leaves Edel Note (last day 2026-12-29) for
+// DOLLCHESTRA (from 2026-12-30) while both units keep their catalogs.
+describe("unit transfer", () => {
+  const edelColor = "#7f4fc9";
+  const dollColor = "#1f63c6";
+  const edel = artist(7, "edel-note", "unit", { parentArtistId: 1, isMainUnit: true, color: edelColor });
+  const doll = artist(5, "dollchestra", "unit", { parentArtistId: 1, isMainUnit: true, color: dollColor });
+  type Link = { artist: RosterArtist; startDate?: string; endDate?: string };
+  const dated = (id: string, links: Link[]): EventRosterEntry => ({
+    ...member(id, []),
+    stageIdentity: { ...member(id, []).stageIdentity, artistLinks: links },
+  });
+  const ceras = dated("ceras", [
+    { artist: hasu },
+    { artist: edel, startDate: "2025-04-01", endDate: "2026-12-29" },
+    { artist: doll, startDate: "2026-12-30" },
+  ]);
+  const izumi = dated("izumi", [{ artist: hasu }, { artist: edel, startDate: "2025-04-01", endDate: "2026-12-29" }]);
+  const kosuzu = dated("kosuzu", [{ artist: hasu }, { artist: doll, startDate: "2024-04-01" }]);
+  // Story-calendar end date while still on stage: must keep her unit.
+  const kaho = dated("kaho", [
+    { artist: hasu, endDate: "2026-03-31" },
+    { artist: cerise, startDate: "2023-03-29", endDate: "2026-03-31" },
+  ]);
+  const maika = dated("maika", [{ artist: hasu }, { artist: cerise, startDate: "2026-12-30" }]);
+  const transferRoster = [ceras, izumi, kosuzu, kaho, maika];
+
+  const unitsOn = (day: string | null) => Object.fromEntries(
+    deriveLineupFromRoster(transferRoster, "ko", "?", "??", day).units
+      .filter((u) => u.kind === "unit").map((u) => [u.slug, u.members]),
+  );
+
+  it("pre-show lineup follows the event's day across the transfer boundary", () => {
+    expect(unitsOn("2026-12-29")).toEqual({
+      "cerise-bouquet": ["kaho"],
+      dollchestra: ["kosuzu"],
+      "edel-note": ["ceras", "izumi"],
+    });
+    expect(unitsOn("2026-12-30")).toEqual({
+      "cerise-bouquet": ["kaho", "maika"],
+      dollchestra: ["ceras", "kosuzu"],
+      // Izumi has no current unit link here, so her ended one stays.
+      "edel-note": ["izumi"],
+    });
+  });
+
+  it("an undated event keeps every link, as before", () => {
+    expect(unitsOn(null)["edel-note"]).toEqual(["ceras", "izumi"]);
+    expect(unitsOn(null).dollchestra).toEqual(["ceras", "kosuzu"]);
+  });
+
+  it("tints a transferred member's pre-show pill with the unit of the event's day", () => {
+    const pill = (day: string) =>
+      deriveLineupFromRoster(transferRoster, "ko", "?", "??", day).performers.find((p) => p.id === "ceras")!.color;
+    expect(pill("2026-11-28")).toBe(edelColor);
+    expect(pill("2027-01-22")).toBe(dollColor);
+  });
+
+  const toItemPerformer = ({ stageIdentity }: EventRosterEntry) => ({
+    stageIdentity: {
+      ...stageIdentity,
+      artistLinks: stageIdentity.artistLinks.map(({ artist }) => ({ artistId: artist.id })),
+    },
+    realPerson: null,
+  });
+  const item = (id: number, unit: RosterArtist, performers: EventRosterEntry[]): LiveSetlistItem => ({
+    id,
+    position: id,
+    type: "song",
+    stageType: "unit",
+    confirmCount: 0,
+    isEncore: false,
+    unitName: null,
+    status: "confirmed",
+    performanceType: "live_performance",
+    createdAt: "2026-11-28T00:00:00Z",
+    songs: [],
+    performers: performers.map(toItemPerformer),
+    artists: [{ artist: unit }],
+  });
+  const performers = [ceras, izumi, kosuzu].map((e) => ({ stageIdentityId: e.stageIdentity.id, isGuest: false }));
+  const sidebar = (items: LiveSetlistItem[]) => {
+    const { units, performers: pills } = deriveSidebarUnitsAndPerformers(items, performers, "ko", "?", "??");
+    return {
+      units: Object.fromEntries(units.map((u) => [u.slug, u.members])),
+      colors: Object.fromEntries(pills.map((p) => [p.id, p.color])),
+    };
+  };
+
+  it("keeps an older show's units when the member later joins a unit credited at it", () => {
+    // Ceras carries BOTH links (the transfer is recorded) — matching
+    // every link against every credited unit would list her twice.
+    // Positive control: the parent-group link and both unit links reach the sidebar.
+    expect(toItemPerformer(ceras).stageIdentity.artistLinks).toHaveLength(3);
+    const older = sidebar([item(1, edel, [ceras, izumi]), item(2, doll, [kosuzu])]);
+    expect(older.units).toEqual({ "edel-note": ["ceras", "izumi"], dollchestra: ["kosuzu"] });
+    expect(older.colors.ceras).toBe(edelColor);
+  });
+
+  it("lists the member under the new unit once she performs as it", () => {
+    const later = sidebar([item(1, doll, [ceras, kosuzu]), item(2, edel, [ceras, izumi])]);
+    expect(later.units).toEqual({ dollchestra: ["ceras", "kosuzu"], "edel-note": ["ceras", "izumi"] });
+    // Pill: first of her links (edel-note before dollchestra) that she
+    // performed as — both here, so the link order decides, as before.
+    expect(later.colors.ceras).toBe(edelColor);
+    expect(sidebar([item(1, doll, [ceras, kosuzu])]).colors.ceras).toBe(dollColor);
+  });
+});

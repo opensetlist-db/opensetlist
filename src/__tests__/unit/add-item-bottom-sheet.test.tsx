@@ -197,8 +197,7 @@ function mockFetch(
 // fetch → .json() → state update → re-render → next-effect's fetch
 // → ... so a single `await Promise.resolve()` only clears one level.
 // 12 iterations is empirically enough to cover the deepest path
-// (eventPerformers fetch → song pick → current-members fetch → set
-// intersection → render). Cheap; no flakiness from real timers.
+// (eventPerformers fetch → song pick → set performers → render). Cheap; no flakiness from real timers.
 async function flushPromises() {
   await act(async () => {
     for (let i = 0; i < 12; i++) {
@@ -308,12 +307,11 @@ describe("AddItemBottomSheet", () => {
     });
   });
 
-  it("auto-checks only the unit's current members when a unit-type song is picked", async () => {
-    mockFetch({
+  it("auto-checks only the unit's members from the event roster's links when a unit-type song is picked", async () => {
+    // The roster API already limits `artistLinks` to memberships started
+    // by the event's day; si-1..3 link to unit 200, si-4 does not.
+    const spy = mockFetch({
       "/api/events/1/performers": { performers: EVENT_PERFORMERS },
-      "/api/artists/200/current-members": {
-        stageIdentityIds: ["si-1", "si-2", "si-3"], // matches unit credit
-      },
     });
     render(
       <AddItemBottomSheet
@@ -330,15 +328,16 @@ describe("AddItemBottomSheet", () => {
       expect(screen.getAllByRole("checkbox").length).toBe(4),
     );
     fireEvent.click(screen.getByTestId("pick-unit-song"));
-    // si-1/si-2/si-3 checked (∩ unit members), si-4 unchecked
-    // (not in unit). waitFor lets the current-members fetch +
-    // intersection dispatch land.
+    // si-1/si-2/si-3 checked (unit members), si-4 unchecked (not in unit).
     await waitFor(() => {
       const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
       expect(boxes.length).toBe(4);
       const checkedCount = boxes.filter((b) => b.checked).length;
       expect(checkedCount).toBe(3);
     });
+    // Membership comes from the roster alone — no per-unit lookup by
+    // today's date.
+    expect(spy.mock.calls.map(([url]) => String(url))).toEqual(["/api/events/1/performers"]);
   });
 
   it("submit is disabled when itemType=song and no song is picked", async () => {

@@ -169,7 +169,11 @@ describe("GET /api/events/[id]/performers (performer checklists)", () => {
       },
     });
     // With no group or relation ranks, the checklist uses the same default order.
-    event.findFirst.mockResolvedValue({ performers: [row("b"), row("a"), row("c")] });
+    event.findFirst.mockResolvedValue({
+      date: null,
+      startTime: new Date("2026-11-28T09:00:00Z"),
+      performers: [row("b"), row("a"), row("c")],
+    });
     const res = await call();
     expect(res.status).toBe(200);
     const select = event.findFirst.mock.calls[0][0].select;
@@ -180,6 +184,30 @@ describe("GET /api/events/[id]/performers (performer checklists)", () => {
       "a",
       "c",
     ]);
+  });
+
+  it("lists only the artist links that had started by the event's day", async () => {
+    const link = (id: number, startDate: Date | null) => ({
+      sortOrder: null,
+      startDate,
+      endDate: null,
+      artist: { id: BigInt(id), slug: `a${id}`, type: "unit", sortOrder: null, color: null, parentArtistId: null, isMainUnit: false, isDeleted: false, originalName: `a${id}`, originalShortName: null, originalLanguage: "ja", translations: [] },
+    });
+    event.findFirst.mockResolvedValue({
+      date: new Date("2026-12-29T00:00:00Z"),
+      startTime: new Date("2026-12-29T09:00:00Z"),
+      performers: [{
+        stageIdentityId: "s",
+        isGuest: false,
+        stageIdentity: {
+          id: "s", sortOrder: 0, originalName: "s", originalShortName: null, originalLanguage: "ja", translations: [],
+          artistLinks: [link(1, null), link(2, new Date("2026-12-30T00:00:00Z"))],
+        },
+      }],
+    });
+    const body = await (await call()).json();
+    // Control: the already-started link is present; the 12-30 link is not.
+    expect(body.performers[0].artistLinks.map((l: { artistId: number }) => Number(l.artistId))).toEqual([1]);
   });
 });
 
