@@ -331,6 +331,8 @@ describe("unit transfer", () => {
   it("keeps an older show's units when the member later joins a unit credited at it", () => {
     // Ceras carries BOTH links (the transfer is recorded) — matching
     // every link against every credited unit would list her twice.
+    // Positive control: the parent-group link and both unit links reach the sidebar.
+    expect(toItemPerformer(ceras).stageIdentity.artistLinks).toHaveLength(3);
     const older = sidebar([item(1, edel, [ceras, izumi]), item(2, doll, [kosuzu])]);
     expect(older.units).toEqual({ "edel-note": ["ceras", "izumi"], dollchestra: ["kosuzu"] });
     expect(older.colors.ceras).toBe(edelColor);
