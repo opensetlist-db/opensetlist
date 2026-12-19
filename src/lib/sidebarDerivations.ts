@@ -143,7 +143,8 @@ export function deriveSidebarUnitsAndPerformers(
     if (!performed) return null;
     for (const link of links) {
       const id = linkUnitId(link);
-      if (performed.has(id)) return unitsById.get(id) ?? null;
+      const unit = performed.has(id) ? unitsById.get(id) : undefined;
+      if (unit) return unit;
     }
     return null;
   };
