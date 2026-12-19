@@ -114,7 +114,7 @@ function initialState(): State {
 //
 // The auto-fill-on-song-pick logic lives in a parent useEffect (not
 // in the reducer) because it depends on fetched `eventPerformers` /
-// `current-members` data the reducer doesn't have access to.
+// unit-membership data the reducer doesn't have access to.
 function reducer(state: State, action: Action): State {
   switch (action.type) {
     case "SET_ITEM_TYPE":
@@ -174,10 +174,9 @@ function reducer(state: State, action: Action): State {
  * Data fetches (lazy, on open):
  *   - GET /api/events/[id]/performers — full event roster (host +
  *     guests) for the checklist. Once per open cycle.
- *   - GET /api/artists/[artistId]/current-members — only when the
- *     user picks a song whose stageType resolves to "unit". The
- *     resolved members get intersected with `eventPerformers` (a
- *     unit member who isn't booked for this event stays unchecked).
+ *     A unit-type song pre-checks the unit's members from that roster's
+ *     `artistLinks` (memberships started by the event's day); a unit
+ *     member who isn't booked for this event stays unchecked.
  *
  * Submit:
  *   POST /api/events/[id]/setlist-items
@@ -384,11 +383,11 @@ export function AddItemBottomSheet({
   // function. The client computes for UX defaults; the server computes
   // for authoritative truth.
   //
-  // For unit-type songs we fetch the unit's current members, then
-  // intersect with `eventPerformers` — a unit member who isn't booked
-  // for this show stays unchecked (defaults shouldn't hallucinate
-  // members into the event's roster). User can still manually check
-  // them if they actually performed.
+  // For unit-type songs the defaults are the unit's members among
+  // `eventPerformers` — a unit member who isn't booked for this show
+  // stays unchecked (defaults shouldn't hallucinate members into the
+  // event's roster). User can still manually check them if they
+  // actually performed.
   // Classify stageType from the song's credited artists. `type` is
   // carried on every SongSearch v2 response (post-353 addition);
   // we cast through `as` because the API returns it as the
@@ -409,42 +408,18 @@ export function AddItemBottomSheet({
     if (itemType !== "song" || !selectedSong || !eventPerformers) return;
 
     if (unitArtistId !== null) {
-      // Fetch unit members + intersect with event performers.
-      let cancelled = false;
-      fetch(`/api/artists/${unitArtistId}/current-members`)
-        .then((res) => res.ok ? res.json() : Promise.reject(res.status))
-        .then((data: { stageIdentityIds: string[] }) => {
-          if (cancelled) return;
-          const unitMemberIds = new Set(data.stageIdentityIds);
-          const eventPerformerIds = new Set(
-            eventPerformers.map((p) => p.stageIdentityId),
-          );
-          const intersection = new Set(
-            [...unitMemberIds].filter((id) => eventPerformerIds.has(id)),
-          );
-          dispatch({ type: "SET_PERFORMERS", payload: intersection });
-        })
-        .catch((err) => {
-          // Bail out if the sheet closed while the request was in
-          // flight. Without this guard a stale failure would
-          // dispatch SET_PERFORMERS into a post-RESET state on the
-          // next open — re-introducing a partially-populated form
-          // the user already abandoned.
-          if (cancelled) return;
-          console.error("[AddItemBottomSheet] current-members fetch failed", err);
-          // Fall back to default (all non-guest performers) — the
-          // user can manually adjust. Spec §"Performer override"
-          // expects this resilience.
-          const fallback = new Set(
-            eventPerformers
-              .filter((p) => !p.isGuest)
-              .map((p) => p.stageIdentityId),
-          );
-          dispatch({ type: "SET_PERFORMERS", payload: fallback });
-        });
-      return () => {
-        cancelled = true;
-      };
+      // The unit's members among this event's performers. The roster API
+      // returns only the memberships that had started by the event's day,
+      // so this follows the target show, not today (a contributor adding
+      // to an older show must not get a member who joined the unit later,
+      // and a graduation show still gets the unit's ended members).
+      const unitMembers = new Set(
+        eventPerformers
+          .filter((p) => p.artistLinks?.some((link) => (link.orderArtistId ?? String(link.artistId)) === unitArtistId))
+          .map((p) => p.stageIdentityId),
+      );
+      dispatch({ type: "SET_PERFORMERS", payload: unitMembers });
+      return;
     }
 
     // Non-unit (full_group / solo): all event non-guest performers.

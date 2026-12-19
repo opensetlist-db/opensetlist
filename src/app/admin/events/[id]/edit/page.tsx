@@ -9,6 +9,7 @@ import CollaborationSettings from "../../CollaborationSettings";
 import EventLogoSection from "../../EventLogoSection";
 import { getEventLogoAdminState } from "@/lib/adminEventLogo";
 import { seriesAdminName } from "@/lib/adminLogo";
+import { linkStartedBy, utcDay } from "@/lib/membershipDates";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -18,6 +19,7 @@ export default async function EditEventPage({ params }: Props) {
   if (!event) notFound();
 
   const data = serializeBigInt(event);
+  const eventDay = utcDay(event.date ?? event.startTime);
 
   // Logo override card: uncached admin read (assignment, provenance,
   // applied result, draft previews); null only if the event vanished
@@ -156,12 +158,16 @@ export default async function EditEventPage({ params }: Props) {
           artistOrder={serializeBigIntAsString(event.artistOrder ?? [])}
           eventGuestIds={event.performers.filter((p) => p.isGuest).map((p) => p.stageIdentity.id)}
           // Guests can be picked explicitly but never seed the default roster.
+          // Only memberships started by the event's day seed it, so a
+          // later transfer never reaches an earlier show's defaults.
           eventPerformers={event.performers.filter((p) => !p.isGuest).map(({ stageIdentity }) => ({
             id: stageIdentity.id,
             translations: stageIdentity.translations,
             sortOrder: stageIdentity.sortOrder,
             createdAt: stageIdentity.createdAt.toISOString(),
-            artistLinks: stageIdentity.artistLinks.map((link) => ({
+            artistLinks: stageIdentity.artistLinks.filter((link) => linkStartedBy(
+              { startDate: link.startDate && utcDay(link.startDate) }, eventDay,
+            )).map((link) => ({
               artistId: Number(link.artistId),
               orderArtistId: String(link.artistId),
               sortOrder: link.sortOrder,

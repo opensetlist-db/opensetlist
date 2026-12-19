@@ -30,9 +30,9 @@ import type { ArtistType, SetlistItemStageType } from "@/generated/prisma/enums"
 //     has three primary credits — each is a sub-unit but the song
 //     itself is full-group from the event's perspective)
 //
-// `unitArtistId` is returned alongside so the caller can resolve the
-// unit's current members via /api/artists/[id]/current-members. For
-// non-unit results it's null.
+// `unitArtistId` is returned alongside so the caller can pre-check the
+// unit's members from the event roster's links. For non-unit results
+// it's null.
 
 export interface SongArtistRef {
   artistId: number;

@@ -50,6 +50,7 @@ import { getEventRoster } from "@/lib/eventRoster";
 import { loadBoardGroups } from "@/lib/board/loadBoardGroups";
 import type { BoardBlockSeed } from "@/lib/board/types";
 import type { AvailableSong, UnitFilter } from "@/lib/types/predict";
+import { utcDay } from "@/lib/membershipDates";
 import {
   deriveLineupFromRoster,
   deriveSidebarUnitsAndPerformers,
@@ -260,8 +261,9 @@ async function fetchEventRow(tx: Prisma.TransactionClient, id: bigint, locale: s
                   // membership rows. Needed by the page to build the
                   // per-unit members sublist on `<UnitsCard>` (each
                   // performer's links tell us which units they
-                  // belong to). We don't filter on dates — see the
-                  // "Pass 2" comment block in the page body.
+                  // belong to). No date filter: the sidebar matches a
+                  // member to a unit per item credit instead (see
+                  // `deriveSidebarUnitsAndPerformers`).
                   artistLinks: {
                     select: {
                       artistId: true,
@@ -1154,6 +1156,7 @@ export default async function EventPage({ params }: Props) {
           locale,
           aT("unknown"),
           t("unknownPerformer"),
+          utcDay(event.date ?? event.startTime),
         )
       : null;
   const rosterColors = new Map(rosterLineup?.performers.map(({ id, color }) => [id, color]));

@@ -5,6 +5,7 @@ import { serializeBigInt } from "@/lib/utils";
 import { CACHE_TTL, cachedQuery, eventTag } from "@/lib/dataCache";
 import { FALLBACK_LOCALE } from "@/i18n/routing";
 import type { EventRosterEntry } from "@/lib/types/setlist";
+import { utcDay } from "@/lib/membershipDates";
 
 // Event roster with each stage identity's artist memberships — the
 // input for the pre-show lineup (`deriveLineupFromRoster`) and the
@@ -37,6 +38,8 @@ export function eventRosterSelect(locale?: string) {
           orderBy: { artistId: "asc" },
           select: {
             sortOrder: true,
+            startDate: true,
+            endDate: true,
             artist: {
               select: {
                 id: true,
@@ -67,7 +70,9 @@ export function serializeEventRoster(rows: Prisma.EventPerformerGetPayload<{ sel
   // `LiveSetlistItem`.
   return serializeBigInt(rows.map((row) => ({ ...row, stageIdentity: {
     ...row.stageIdentity,
-    artistLinks: row.stageIdentity.artistLinks.map((link) => ({ ...link, artist: {
+    artistLinks: row.stageIdentity.artistLinks.map((link) => ({ ...link,
+      // Day strings, not Dates: this shape crosses the data cache (JSON).
+      startDate: link.startDate && utcDay(link.startDate), endDate: link.endDate && utcDay(link.endDate), artist: {
       ...link.artist, orderId: String(link.artist.id), orderParentId: link.artist.parentArtistId?.toString() ?? null,
     } })),
   } }))) as unknown as EventRosterEntry[];

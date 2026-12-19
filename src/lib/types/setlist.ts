@@ -287,6 +287,7 @@ export interface EventRosterEntry {
     translations: RosterTranslation[];
     sortOrder?: number | null;
     createdAt?: string;
-    artistLinks: Array<{ artist: RosterArtist; sortOrder?: number | null }>;
+    /** startDate / endDate: UTC days (`YYYY-MM-DD`), see `membershipDates.ts`. */
+    artistLinks: Array<{ artist: RosterArtist; sortOrder?: number | null; startDate?: string | null; endDate?: string | null }>;
   };
 }

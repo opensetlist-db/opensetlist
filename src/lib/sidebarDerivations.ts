@@ -3,6 +3,7 @@ import { displayNameWithFallback } from "@/lib/display";
 import { eventDisplayName, eventDisplayPlain } from "@/lib/eventDisplay";
 import { createResilientOfficialOrdering } from "@/lib/officialOrder";
 import { resolveUnitColor } from "@/lib/artistColor";
+import { unitLinksOnDay } from "@/lib/membershipDates";
 import type {
   ReactionCountsMap,
   LiveSetlistItem,
@@ -107,22 +108,49 @@ export function deriveSidebarUnitsAndPerformers(
     }
   }
 
-  // Helper: pick the primary unit for a performer's artist links —
-  // first link that points at one of the event's units. Returns null
-  // when no link resolves, so the scheduled lineup can supply the tint.
+  // Membership is matched PER ITEM: a performer counts as a member of a
+  // unit only for items that credit that unit. Matching every link
+  // against every unit credited anywhere in the show breaks on unit
+  // transfers — after Seras joined DOLLCHESTRA, any older show that
+  // credited both Edel Note and DOLLCHESTRA would list her under both.
+  // Link dates are deliberately NOT consulted: the stored affiliation
+  // dates follow the story's school year, not real performances
+  // (graduates kept performing with their units after their end date),
+  // and the explicit item credit is the better evidence of which unit
+  // a member performed as. Replayed against the 2026-12-18 prod dump,
+  // this rule reproduced every past show's unit sublists exactly.
+  const itemUnitIds = (item: LiveSetlistItem) =>
+    new Set(
+      item.artists
+        .filter((a) => a.artist.type === "unit")
+        .map((a) => String(displayArtistId(a.artist))),
+    );
+  const linkUnitId = (link: { artistId: number; orderArtistId?: string }) =>
+    link.orderArtistId ?? String(link.artistId);
+
+  // Units each performer actually performed as (item credit + own link).
+  const performedUnits = new Map<string, Set<string>>();
+
+  // Helper: pick the primary unit for a performer — the first of their
+  // links (link order, as before) that points at a unit they performed
+  // as at this event. Returns null when none does, so the scheduled
+  // lineup can supply the tint.
   const pickPrimaryUnit = (
+    performerId: string,
     links: ReadonlyArray<{ artistId: number; orderArtistId?: string }>,
   ): SidebarUnitInternal | null => {
+    const performed = performedUnits.get(performerId);
+    if (!performed) return null;
     for (const link of links) {
-      const u = unitsById.get((link.orderArtistId ?? String(link.artistId)));
-      if (u) return u;
+      const id = linkUnitId(link);
+      if (performed.has(id)) return unitsById.get(id) ?? null;
     }
     return null;
   };
 
   // Pass 2: populate per-unit member lists.
-  // Track per-unit `hasHostMember` (any non-guest performer with a
-  // link to this unit at this event). A unit ending up with no host
+  // Track per-unit `hasHostMember` (any non-guest performer who
+  // performed as this unit at this event). A unit ending up with no host
   // member is marked `isGuest: true` for the sidebar suffix — covers
   // the case where a visiting unit is credited via SetlistItemArtist
   // (e.g. opener band) and only its own members performed under it.
@@ -130,17 +158,24 @@ export function deriveSidebarUnitsAndPerformers(
   for (const id of unitsById.keys()) unitHasHostMember.set(id, false);
 
   for (const item of items) {
+    const creditedUnits = itemUnitIds(item);
     for (const p of item.performers) {
       memberById.set(p.stageIdentity.id, p.stageIdentity);
+      const links = (p.stageIdentity.artistLinks ?? []).filter((link) => creditedUnits.has(linkUnitId(link)));
+      // Guests too: their pill tint follows the unit they performed as.
+      for (const link of links) {
+        const performed = performedUnits.get(p.stageIdentity.id) ?? new Set<string>();
+        performed.add(linkUnitId(link));
+        performedUnits.set(p.stageIdentity.id, performed);
+      }
       // D10a: skip guests entirely from member-sublist building.
       // They still surface in the PerformersCard with the D9
       // "· 게스트" suffix; they just don't pollute host-unit sublists
       // when their `artistLinks` happen to match a host unit
       // (returning graduate, cross-affiliation).
       if (isGuest(p.stageIdentity.id)) continue;
-      const links = p.stageIdentity.artistLinks ?? [];
       for (const link of links) {
-        const unitId = (link.orderArtistId ?? String(link.artistId));
+        const unitId = linkUnitId(link);
         const u = unitsById.get(unitId);
         if (!u) continue;
         unitHasHostMember.set(unitId, true);
@@ -197,7 +232,7 @@ export function deriveSidebarUnitsAndPerformers(
           locale,
           "full",
         ) || unknownPerformerLabel;
-      const primaryUnit = pickPrimaryUnit(p.stageIdentity.artistLinks ?? []);
+      const primaryUnit = pickPrimaryUnit(id, p.stageIdentity.artistLinks ?? []);
       performerSeen.set(id, {
         id,
         name,
@@ -257,7 +292,9 @@ export interface Lineup {
  *     DOLLCHESTRA / Mira-Cra / Edel Note, not derivative pairs like
  *     かほめぐ♡じぇらーと); a group with no main unit flagged
  *     (いきづらい部！ today) shows all of its units rather than none.
- *     Solo "artists" never show.
+ *     Solo "artists" never show. Links are read for the event's day
+ *     (`unitLinksOnDay`): a member who transferred units shows only the
+ *     unit current on that day.
  *   - Guests mirror the live sidebar (D10a/D9): a pill with the guest
  *     suffix, never counted into a group/unit member list; a group or
  *     unit with no host member is itself marked guest and sorts last.
@@ -269,6 +306,8 @@ export function deriveLineupFromRoster(
   locale: string,
   unknownArtistLabel: string,
   unknownPerformerLabel: string,
+  /** The event's UTC day (`utcDay`); null = undated, every link counts. */
+  eventDay: string | null = null,
 ): Lineup {
   const rosterArtistId = (artist: RosterArtist) => artist.orderId ?? String(artist.id);
   const parentId = (artist: RosterArtist) => artist.orderParentId ?? artist.parentArtistId?.toString() ?? null;
@@ -344,6 +383,7 @@ export function deriveLineupFromRoster(
 
   const groups = new Map<string, GroupBucket>();
   const sectionOf = new Map<string, RosterArtist | null>();
+  const unitsOf = new Map<string, RosterArtist[]>();
   for (const e of roster) {
     const section = sectionGroupOf(e);
     sectionOf.set(e.stageIdentity.id, section);
@@ -354,8 +394,16 @@ export function deriveLineupFromRoster(
       groups.set(rosterArtistId(section), g);
     }
     addMember(g, e);
-    for (const a of liveLinks(e)) {
-      if (a.type !== "unit" || parentId(a) !== rosterArtistId(section)) continue;
+    // Units for the event's day: a member who transferred shows only the
+    // new unit; one whose stored links all ended keeps them (see
+    // `unitLinksOnDay`). The pill tint below reads the same list.
+    const unitLinks = unitLinksOnDay(
+      e.stageIdentity.artistLinks.filter(({ artist: a }) =>
+        !a.isDeleted && a.type === "unit" && parentId(a) === rosterArtistId(section)),
+      eventDay,
+    );
+    unitsOf.set(e.stageIdentity.id, unitLinks.map((link) => link.artist));
+    for (const { artist: a } of unitLinks) {
       let u = g.units.get(rosterArtistId(a));
       if (!u) {
         u = newBucket(a);
@@ -408,7 +456,7 @@ export function deriveLineupFromRoster(
     const section = sectionOf.get(e.stageIdentity.id) ?? null;
     const shownIds = section ? shownUnitIdsByGroup.get(rosterArtistId(section)) : undefined;
     const primaryUnit = shownIds
-      ? liveLinks(e).find((a) => shownIds.has(rosterArtistId(a)))
+      ? unitsOf.get(e.stageIdentity.id)?.find((a) => shownIds.has(rosterArtistId(a)))
       : undefined;
     const item: PerformersCardItem = {
       id: e.stageIdentity.id,
