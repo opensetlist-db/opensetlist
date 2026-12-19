@@ -413,6 +413,9 @@ export function AddItemBottomSheet({
       // so this follows the target show, not today (a contributor adding
       // to an older show must not get a member who joined the unit later,
       // and a graduation show still gets the unit's ended members).
+      // An empty result is deliberate: no booked performer belongs to the
+      // unit, so nothing is pre-checked (the old intersection was empty in
+      // the same case) — falling back to everyone would tick non-members.
       const unitMembers = new Set(
         eventPerformers
           .filter((p) => p.artistLinks?.some((link) => (link.orderArtistId ?? String(link.artistId)) === unitArtistId))
